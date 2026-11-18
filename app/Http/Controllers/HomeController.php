@@ -7,31 +7,66 @@ use Illuminate\Http\Request;
 
 class HomeController extends Controller
 {
-    /**
-     * Menampilkan halaman katalog buku dengan fitur pencarian, filter, sorting, dan paginasi.
-     */
+    // TODO 3: Menampilkan halaman depan katalog buku dengan Search, Filter, Sort, & Pagination
     public function index(Request $request)
     {
-        // TODO 3: Lengkapi logika index():
-        // 1. Buat query pencarian berdasarkan judul, penulis, atau penerbit jika ada input 'search'
-        // 2. Tambahkan filter penerbit dan filter ketersediaan stok jika ada input 'penerbit' / 'status'
-        // 3. Tambahkan pengurutan data berdasarkan input 'sort' (judul, tahun, stok, default: latest)
-        // 4. Lakukan paginasi 8 data dengan withQueryString()
-        // 5. Ambil list penerbit unik untuk opsi dropdown filter
-        // 6. Return view 'home' dengan data buku dan list penerbit
+        $search = $request->input('search');
+        $penerbit = $request->input('penerbit');
+        $status = $request->input('status');
+        $sort = $request->input('sort', 'terbaru');
 
-        $buku = Buku::paginate(8);
-        $listPenerbit = collect();
+        // Daftar penerbit unik untuk dropdown filter (jika digunakan di view)
+        $listPenerbit = Buku::select('penerbit')->distinct()->pluck('penerbit');
 
-        return view('home', compact('buku', 'listPenerbit'));
+        $query = Buku::query();
+
+        // 1. Pencarian berdasarkan judul atau penulis
+        $query->when($search, function ($q, $search) {
+            return $q->where(function ($sub) use ($search) {
+                $sub->where('judul', 'like', "%{$search}%")
+                    ->orWhere('penulis', 'like', "%{$search}%");
+            });
+        });
+
+        // 2. Filter berdasarkan penerbit (opsional sesuai tampilan UI modul)
+        $query->when($penerbit, function ($q, $penerbit) {
+            return $q->where('penerbit', $penerbit);
+        });
+
+        // 3. Filter ketersediaan stok (tersedia / habis)
+        $query->when($status, function ($q, $status) {
+            if ($status === 'tersedia') {
+                return $q->where('stok', '>', 0);
+            } elseif ($status === 'habis') {
+                return $q->where('stok', '<=', 0);
+            }
+        });
+
+        // 4. Opsi pengurutan data (sort: judul, tahun, stok, terbaru)
+        switch ($sort) {
+            case 'judul':
+                $query->orderBy('judul', 'asc');
+                break;
+            case 'tahun':
+                $query->orderBy('tahun_terbit', 'desc');
+                break;
+            case 'stok':
+                $query->orderBy('stok', 'desc');
+                break;
+            default:
+                $query->latest();
+                break;
+        }
+
+        // Paginasi dengan mempertahankan query string
+        $buku = $query->paginate(8)->withQueryString();
+
+        return view('home', compact('buku', 'search', 'penerbit', 'status', 'sort', 'listPenerbit'));
     }
 
-    /**
-     * Menampilkan halaman detail informasi sebuah buku untuk publik/mahasiswa.
-     */
+    // Menampilkan rincian detail buku untuk publik/mahasiswa
     public function show(Buku $buku)
     {
-        // TODO 3: Kembalikan view 'home_show' membawa data $buku
         return view('home_show', compact('buku'));
     }
 }
